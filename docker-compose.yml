@@ -1,0 +1,179 @@
+name: ai-relay
+
+services:
+  sub2api:
+    image: weishaw/sub2api:latest
+    container_name: ai-relay-sub2api
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    ulimits:
+      nofile:
+        soft: 100000
+        hard: 100000
+    # 管理后台只绑定回环，通过 SSH 隧道访问
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./data/sub2api:/app/data
+    environment:
+      AUTO_SETUP: "true"
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: "8080"
+      SERVER_MODE: release
+      RUN_MODE: simple
+      SIMPLE_MODE_AUTO_CREATE_DEFAULT_GROUPS: "true"
+      SIMPLE_MODE_KEY_RATE_LIMIT_ENABLED: "false"
+      ENABLE_SERVER_TIMING: "false"
+
+      DATABASE_HOST: postgres
+      DATABASE_PORT: "5432"
+      DATABASE_USER: ${POSTGRES_USER:-sub2api}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      DATABASE_DBNAME: ${POSTGRES_DB:-sub2api}
+      DATABASE_SSLMODE: disable
+      DATABASE_MAX_OPEN_CONNS: "50"
+      DATABASE_MAX_IDLE_CONNS: "10"
+
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+      REDIS_DB: "0"
+      REDIS_POOL_SIZE: "256"
+      REDIS_MIN_IDLE_CONNS: "16"
+
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?set ADMIN_EMAIL in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      TOTP_ENCRYPTION_KEY: ${TOTP_ENCRYPTION_KEY:?set TOTP_ENCRYPTION_KEY in .env}
+      TZ: ${TZ:-Asia/Shanghai}
+
+      # sub2api 前面只有 NextChat，不信任客户端自带的转发头
+      SECURITY_TRUST_FORWARDED_IP_FOR_API_KEY_ACL: "false"
+      SERVER_TRUSTED_PROXIES: "127.0.0.1/32,::1/128"
+      GATEWAY_REQUEST_BODY_MEMORY_BUDGET_BYTES: "268435456"
+      SERVER_MAX_REQUEST_BODY_SIZE: "268435456"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - relay
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "5", "-O", "/dev/null", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  postgres:
+    image: postgres:18-alpine
+    container_name: ai-relay-postgres
+    restart: unless-stopped
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sub2api}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-sub2api}
+      PGDATA: /var/lib/postgresql/data
+      TZ: ${TZ:-Asia/Shanghai}
+    networks:
+      - relay
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sub2api} -d ${POSTGRES_DB:-sub2api}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  redis:
+    image: redis:8-alpine
+    container_name: ai-relay-redis
+    restart: unless-stopped
+    volumes:
+      - ./data/redis:/data
+    command:
+      - redis-server
+      - --save
+      - "60"
+      - "1"
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+      - --requirepass
+      - ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+      TZ: ${TZ:-Asia/Shanghai}
+    networks:
+      - relay
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  nextchat:
+    image: yidadaa/chatgpt-next-web:latest
+    container_name: ai-relay-nextchat
+    restart: unless-stopped
+    environment:
+      # NextChat 内部请求 sub2api，不要在 BASE_URL 后面再加 /v1
+      BASE_URL: http://sub2api:8080
+      OPENAI_API_KEY: ${NEXTCHAT_API_KEY:-}
+      CODE: ${NEXTCHAT_ACCESS_CODE:-}
+      HIDE_USER_API_KEY: "1"
+      DISABLE_FAST_LINK: "1"
+      HOSTNAME: "0.0.0.0"
+      DEFAULT_MODEL: ${NEXTCHAT_DEFAULT_MODEL:-}
+      CUSTOM_MODELS: ${NEXTCHAT_CUSTOM_MODELS:-}
+      VISION_MODELS: ${NEXTCHAT_VISION_MODELS:-}
+      TZ: ${TZ:-Asia/Shanghai}
+    expose:
+      - "3000"
+    depends_on:
+      sub2api:
+        condition: service_healthy
+    networks:
+      - relay
+    # 重要：NextChat 会把完整 OPENAI_API_KEY 打印到容器日志，必须禁用
+    logging:
+      driver: none
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: ai-relay-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy:/data
+      - ./data/caddy_config:/config
+    depends_on:
+      - nextchat
+    networks:
+      - relay
+
+  # 可选：Cloudflare Quick Tunnel。某些网络到服务器 443 直连失败时可用
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: ai-relay-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://nextchat:3000
+    depends_on:
+      - nextchat
+    networks:
+      - relay
+
+networks:
+  relay:
+    name: ai-relay
+    driver: bridge

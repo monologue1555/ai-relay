@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="ai-relay logo">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1220"/>
+      <stop offset="100%" stop-color="#111c33"/>
+    </linearGradient>
+    <linearGradient id="left" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#0ea5e9"/>
+    </linearGradient>
+    <linearGradient id="right" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="url(#bg)"/>
+  <path d="M20 44c0-8 7-14 15-14h28c8 0 15 6 15 14v18c0 8-7 14-15 14H50L36 88V76h-1c-8 0-15-6-15-14V44z" fill="url(#left)"/>
+  <path d="M53 72c0-8 7-14 15-14h28c8 0 15 6 15 14v18c0 8-7 14-15 14h-1v12l-14-12H68c-8 0-15-6-15-14V72z" fill="url(#right)"/>
+  <circle cx="41" cy="53" r="4.5" fill="#0b1220"/>
+  <circle cx="53" cy="53" r="4.5" fill="#0b1220"/>
+  <circle cx="65" cy="53" r="4.5" fill="#0b1220"/>
+  <path d="M72 83h28" stroke="#0b1220" stroke-width="5" stroke-linecap="round"/>
+  <path d="M89 76l8 7-8 7" fill="none" stroke="#0b1220" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
